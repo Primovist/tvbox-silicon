@@ -304,7 +304,7 @@ final class FLVLiveSession: NSObject, SegmentedStream, URLSessionDataDelegate, @
         }
         let first = try await firstSegment()
         let output = try await first.output.value
-        describe(output, at: first.index)
+        describe(output, duration: first.duration, at: first.index)
         Diagnostics.shared.record(.info, "remux", "\(kind) live open host=\(url.host() ?? "-") video=\(output.video) audio=\(output.audio ?? "-") size=\(output.width)x\(output.height) ms=\(Int(Date().timeIntervalSince(began) * 1000))")
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
@@ -489,7 +489,7 @@ final class FLVLiveSession: NSObject, SegmentedStream, URLSessionDataDelegate, @
 
     // MARK: Serving
 
-    private func describe(_ first: HLSRemux.Output, at position: Int) {
+    private func describe(_ first: HLSRemux.Output, duration: Double, at position: Int) {
         let audio = first.media[1] != nil
         copiesHDR = first.transfer == 16 || first.transfer == 18
         lock.withLock {
@@ -500,7 +500,9 @@ final class FLVLiveSession: NSObject, SegmentedStream, URLSessionDataDelegate, @
         if audio {
             lines.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"1.m3u8\"")
         }
-        var attributes = ["BANDWIDTH=8000000"]
+        let bytes = max(first.bytes, first.media.values.reduce(0) { $0 + $1.count })
+        let bandwidth = max(8_000_000, HLSRemuxSession.bandwidth(bytes: bytes, seconds: duration, width: first.width, height: first.height))
+        var attributes = ["BANDWIDTH=\(bandwidth)"]
         if first.width > 0 { attributes.append("RESOLUTION=\(first.width)x\(first.height)") }
         if copiesHDR { attributes.append("VIDEO-RANGE=\(first.transfer == 16 ? "PQ" : "HLG")") }
         if audio { attributes.append("AUDIO=\"audio\"") }
